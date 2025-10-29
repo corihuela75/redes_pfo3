@@ -1,20 +1,82 @@
-# server.py
 import socket
-import struct
+import sqlite3
 import json
+import struct
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 
-HOST = '0.0.0.0'
-PORT = 5000
-MAX_WORKERS = 4
+# Configuración del servidor
+HOST = "127.0.0.1"
+PORT = 65432
+DB_FILE = "mi_proyecto.db"
 
-executor = ThreadPoolExecutor(max_workers=MAX_WORKERS)
+# Pool de hilos para procesar tareas concurrentemente
+executor = ThreadPoolExecutor(max_workers=5)
 
+# ------------------ BASE DE DATOS ------------------
+
+def db_connect():
+    """Establece conexión a la base SQLite."""
+    conn = sqlite3.connect(DB_FILE)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    """Crea las tablas si no existen."""
+    conn = db_connect()
+    cursor = conn.cursor()
+
+    # Tabla de usuarios (ejemplo)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS usuarios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL
+        )
+    """)
+
+    # Tabla de tareas
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tareas (
+            task_id TEXT PRIMARY KEY,
+            action TEXT,
+            args TEXT,
+            status TEXT,
+            result TEXT
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+def insert_task(task):
+    """Guarda una nueva tarea en la base de datos."""
+    conn = db_connect()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO tareas (task_id, action, args, status) VALUES (?, ?, ?, ?)",
+        (task['task_id'], task['action'], json.dumps(task.get('args')), 'pending')
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+def update_task(task_id, result):
+    """Actualiza el resultado de una tarea."""
+    conn = db_connect()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE tareas SET status=?, result=? WHERE task_id=?",
+        ('done', json.dumps(result), task_id)
+    )
+    conn.commit()
+    cur.close()
+    conn.close()
+
+# ------------------ SOCKETS ------------------
 
 def recv_msg(conn):
-    # lee 4 bytes de longitud
+    """Recibe un mensaje con longitud prefijada."""
     raw_len = conn.recv(4)
     if not raw_len:
         return None
@@ -27,19 +89,15 @@ def recv_msg(conn):
         data += chunk
     return data
 
-
 def send_msg(conn, obj):
+    """Envía un objeto JSON con longitud prefijada."""
     payload = json.dumps(obj).encode('utf-8')
     conn.sendall(struct.pack('>I', len(payload)) + payload)
 
-
-# ejemplo de función de procesamiento de tareas
 def process_task(task):
-    # Simular diferentes acciones
-    action = task.get('action')
-    args = task.get('args', [])
-    # logging
-    started = datetime.utcnow().isoformat()
+    """Procesa una tarea (sumar, multiplicar, etc.)."""
+    insert_task(task)
+    action, args = task.get('action'), task.get('args', [])
     if action == 'sum':
         result = sum(args)
     elif action == 'mul':
@@ -47,38 +105,29 @@ def process_task(task):
         for a in args:
             res *= a
         result = res
-    elif action == 'sleep':
-        import time
-        time.sleep(task.get('seconds', 1))
-        result = f'slept {task.get("seconds",1)}s'
     else:
         result = {'error': 'unknown action'}
-    ended = datetime.utcnow().isoformat()
-    return {'task_id': task.get('task_id'), 'status': 'ok', 'result': result, 'started': started, 'ended': ended}
-
+    update_task(task['task_id'], result)
+    return {'task_id': task['task_id'], 'status': 'ok', 'result': result}
 
 def handle_connection(conn, addr):
+    """Atiende una conexión de cliente."""
     try:
         raw = recv_msg(conn)
         if not raw:
             return
         task = json.loads(raw.decode('utf-8'))
-
-        # Enviar respuesta asincrónica usando pool
         future = executor.submit(process_task, task)
-        result = future.result()  # bloquea aquí; para no bloquear, podrías devolver un ack y luego notificar
-
+        result = future.result()
         send_msg(conn, result)
     except Exception as e:
-        try:
-            send_msg(conn, {'status': 'error', 'message': str(e)})
-        except Exception:
-            pass
+        send_msg(conn, {'status': 'error', 'message': str(e)})
     finally:
         conn.close()
 
-
 def serve():
+    """Inicia el servidor principal."""
+    init_db()
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((HOST, PORT))
@@ -87,7 +136,6 @@ def serve():
         while True:
             conn, addr = s.accept()
             threading.Thread(target=handle_connection, args=(conn, addr), daemon=True).start()
-
 
 if __name__ == '__main__':
     serve()

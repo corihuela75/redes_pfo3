@@ -1,11 +1,10 @@
-# client.py
 import socket
 import struct
 import json
+import uuid  # 👈 para generar IDs únicos
 
 HOST = '127.0.0.1'
-PORT = 5000
-
+PORT = 65432  # asegúrate de que coincida con tu servidor
 
 def send_task(task):
     payload = json.dumps(task).encode('utf-8')
@@ -26,9 +25,14 @@ def send_task(task):
             data += chunk
         return json.loads(data.decode('utf-8'))
 
-
 if __name__ == '__main__':
-    task = {'task_id': 't1', 'action': 'sum', 'args': [1,2,3,4]}
+    # 🔹 Generar un ID único por tarea
+    task = {
+        'task_id': str(uuid.uuid4()),  
+        'action': 'sum',
+        'args': [1, 2, 3, 4]
+    }
+
     print('Enviando tarea:', task)
     resp = send_task(task)
     print('Respuesta:', resp)
