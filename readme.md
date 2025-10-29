@@ -148,7 +148,7 @@ python ver_db.py
 
 ## 👨‍💻 Autor
 
-Proyecto desarrollado por Cristian Orihuela para la PFO3 de la materia DEVOPS en el marco de la Tecnicatura Universitaria en Desarrollo de Software.
+Proyecto desarrollado por Cristian Orihuela para la PFO3 de la materia Programacion Sobre Redes en el marco de la Tecnicatura Universitaria en Desarrollo de Software.
 
 ## requirements.txt
 
